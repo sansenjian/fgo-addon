@@ -16,6 +16,8 @@ import {
   OrdersPage,
   TokensPage,
   SettingsPage,
+  AdminStatsPage,
+  AdminUsersPage,
 } from './pages/console';
 import { ThemeToggle } from './components/theme';
 import { isDemo } from './demo';
@@ -171,6 +173,18 @@ const consoleSettingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const consoleAdminRoute = createRoute({
+  getParentRoute: () => consoleLayoutRoute,
+  path: '/console/admin',
+  component: AdminStatsPage,
+});
+
+const consoleAdminUsersRoute = createRoute({
+  getParentRoute: () => consoleLayoutRoute,
+  path: '/console/admin/users',
+  component: AdminUsersPage,
+});
+
 const routeTree = rootRoute.addChildren([
   publicLayoutRoute.addChildren([homeRoute, loginRoute, registerRoute]),
   consoleLayoutRoute.addChildren([
@@ -179,6 +193,8 @@ const routeTree = rootRoute.addChildren([
     consoleOrdersRoute,
     consoleTokensRoute,
     consoleSettingsRoute,
+    consoleAdminRoute,
+    consoleAdminUsersRoute,
   ]),
 ]);
 
