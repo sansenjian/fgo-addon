@@ -40,3 +40,15 @@ func Auth() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// Admin 在 Auth 之后使用：仅 role >= 10（管理员）可访问
+func Admin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var user model.User
+		if err := model.DB.First(&user, c.GetInt("user_id")).Error; err != nil || user.Role < 10 {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "msg": "需要管理员权限"})
+			return
+		}
+		c.Next()
+	}
+}
