@@ -1,4 +1,4 @@
-// 控制台：newapi 风格侧边栏 + 顶部条布局
+// 控制台：newapi 风格侧边栏 + 顶部条布局；含管理后台（role >= 10 可见）
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
@@ -12,6 +12,9 @@ import {
   Copy,
   Check,
   Home,
+  BarChart3,
+  Users,
+  Search,
 } from 'lucide-react';
 
 import { api } from '../api/client';
@@ -20,7 +23,7 @@ import { isDemo, demoUser, demoTokens, demoOrders } from '../demo';
 
 /* ---------------- 布局 ---------------- */
 
-const menuGroups = [
+const baseMenuGroups = [
   {
     label: '工作台',
     items: [
@@ -38,11 +41,21 @@ const menuGroups = [
   },
 ];
 
+const adminMenuGroup = {
+  label: '管理',
+  items: [
+    { to: '/console/admin', label: '系统概览', icon: BarChart3 },
+    { to: '/console/admin/users', label: '用户管理', icon: Users },
+  ],
+};
+
 const crumbs: Record<string, [string, string]> = {
   '/console/overview': ['工作台', '概览'],
   '/console/orders': ['工作台', '代肝订单'],
   '/console/tokens': ['开发者', 'API 令牌'],
   '/console/settings': ['账户', '个人设置'],
+  '/console/admin': ['管理', '系统概览'],
+  '/console/admin/users': ['管理', '用户管理'],
 };
 
 function SidebarNavItem({
@@ -116,14 +129,25 @@ export function ConsoleLayout() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const ok = isDemo || Boolean(localStorage.getItem('token'));
+  const [role, setRole] = useState(0);
 
   useEffect(() => {
     if (!ok) navigate({ to: '/login' });
   }, [ok, navigate]);
 
+  useEffect(() => {
+    if (isDemo) return;
+    api
+      .get('/user/self')
+      .then((res) => res.data.success && setRole(res.data.data.role))
+      .catch(() => {});
+  }, []);
+
   if (!ok) return null;
 
   const username = isDemo ? demoUser.username : '我的账户';
+  const isAdmin = isDemo || role >= 10;
+  const groups = isAdmin ? [...baseMenuGroups, adminMenuGroup] : baseMenuGroups;
   const [group, page] = crumbs[pathname] ?? ['工作台', ''];
 
   return (
@@ -139,7 +163,7 @@ export function ConsoleLayout() {
         </div>
 
         <nav className="flex-1 space-y-6 overflow-y-auto p-3">
-          {menuGroups.map((g) => (
+          {groups.map((g) => (
             <div key={g.label}>
               <div className="mb-1 px-3 text-xs font-medium text-muted">{g.label}</div>
               <div className="space-y-0.5">
@@ -164,7 +188,6 @@ export function ConsoleLayout() {
       </aside>
 
       <div className="ml-60">
-        {/* 顶部条：面包屑 + 主题 + 用户 */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-surface/80 px-6 backdrop-blur">
           <nav className="flex items-center gap-1.5 text-sm text-muted">
             <span>{group}</span>
@@ -279,7 +302,7 @@ function CopyBtn({ text }: { text: string }) {
   );
 }
 
-/* ---------------- 页面 ---------------- */
+/* ---------------- 工作台页面 ---------------- */
 
 export function OverviewPage() {
   const user = useUser();
@@ -539,6 +562,221 @@ export function SettingsPage() {
           <p className="mt-6 rounded-lg bg-accent p-3 text-xs text-muted">
             修改密码、绑定邮箱等功能将在后续版本提供
           </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 管理后台 ---------------- */
+
+interface AdminStats {
+  users: number;
+  tokens: number;
+  disabled_users: number;
+}
+
+const demoStats: AdminStats = { users: 128, tokens: 56, disabled_users: 2 };
+const demoAdminUsers: UserInfo[] = [
+  { id: 2, username: 'player_one', display_name: '老玩家', role: 1, created_time: 1762820000 },
+  { id: 3, username: 'grinder_x', display_name: '', role: 1, created_time: 1762800000 },
+  { id: 4, username: 'helper_a', display_name: '客服号', role: 10, created_time: 1762700000 },
+];
+
+export function AdminStatsPage() {
+  const [stats, setStats] = useState<AdminStats>(isDemo ? demoStats : { users: 0, tokens: 0, disabled_users: 0 });
+  const [upstream, setUpstream] = useState<{ ok: boolean; name?: string; points?: number } | null>(
+    isDemo ? { ok: true, name: 'sansan2', points: 500 } : null,
+  );
+
+  useEffect(() => {
+    if (isDemo) return;
+    api
+      .get('/admin/stats')
+      .then((res) => res.data.success && setStats(res.data.data))
+      .catch(() => {});
+    api
+      .post('/fgo', { query: 'query { meUserInfo { userName points } }' })
+      .then((res) => {
+        const u = res.data?.data?.meUserInfo;
+        setUpstream(u ? { ok: true, name: u.userName, points: u.points } : { ok: false });
+      })
+      .catch(() => setUpstream({ ok: false }));
+  }, []);
+
+  const cards = [
+    { label: '注册用户', value: stats.users },
+    { label: 'API 令牌', value: stats.tokens },
+    { label: '已禁用用户', value: stats.disabled_users },
+  ];
+
+  return (
+    <div>
+      <h1 className="mb-2 text-2xl font-bold">系统概览</h1>
+      <p className="mb-6 text-sm text-muted">平台运行状态一览</p>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {cards.map((s) => (
+          <div key={s.label} className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <div className="text-sm text-muted">{s.label}</div>
+            <div className="mt-1 text-2xl font-extrabold">{s.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-6 rounded-xl border border-border bg-card p-5 shadow-sm">
+        <div className="mb-2 text-sm text-muted">上游渠道（kejifuwu）</div>
+        {upstream === null ? (
+          <p className="text-sm text-muted">检测中…</p>
+        ) : upstream.ok ? (
+          <div className="flex items-center gap-3">
+            <Badge tone="success">在线</Badge>
+            <span className="text-sm">
+              账号 <b>{upstream.name}</b>
+              {upstream.points !== undefined && <> · 积分 {upstream.points}</>}
+            </span>
+          </div>
+        ) : (
+          <Badge tone="muted">上游不可用（检查 KEJIFUWU 凭据 / Plan B）</Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function AdminUsersPage() {
+  const [items, setItems] = useState<UserInfo[]>(isDemo ? demoAdminUsers : []);
+  const [total, setTotal] = useState(isDemo ? demoAdminUsers.length : 0);
+  const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState('');
+  const [err, setErr] = useState('');
+
+  const load = (p = page, kw = keyword) => {
+    if (isDemo) return;
+    api
+      .get('/admin/users', { params: { page: p, size: 10, keyword: kw } })
+      .then((res) => {
+        if (res.data.success) {
+          setItems(res.data.data.items);
+          setTotal(res.data.data.total);
+        }
+      })
+      .catch(() => setErr('加载失败（需要管理员权限）'));
+  };
+
+  useEffect(() => {
+    load(1, '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const update = async (id: number, patch: { status?: number; role?: number }) => {
+    if (isDemo) return;
+    try {
+      await api.put(`/admin/user/${id}`, patch);
+      load();
+    } catch {
+      setErr('操作失败');
+    }
+  };
+
+  const pages = Math.max(1, Math.ceil(total / 10));
+
+  return (
+    <div>
+      <h1 className="mb-2 text-2xl font-bold">用户管理</h1>
+      <p className="mb-6 text-sm text-muted">共 {total} 个用户</p>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setPage(1);
+          load(1, keyword);
+        }}
+        className="mb-4 flex max-w-md gap-2"
+      >
+        <div className="relative flex-1">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="搜索用户名 / 昵称"
+            className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm focus:border-primary focus:outline-none"
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-onprimary hover:opacity-90"
+        >
+          搜索
+        </button>
+      </form>
+
+      {err && <p className="mb-4 text-sm text-red-500">{err}</p>}
+
+      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-border text-muted">
+            <tr>
+              <th className="px-4 py-3">ID</th>
+              <th className="px-4 py-3">用户名</th>
+              <th className="px-4 py-3">昵称</th>
+              <th className="px-4 py-3">角色</th>
+              <th className="px-4 py-3">注册时间</th>
+              {!isDemo && <th className="px-4 py-3">操作</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((u) => (
+              <tr key={u.id} className="border-b border-border last:border-0">
+                <td className="px-4 py-3">#{u.id}</td>
+                <td className="px-4 py-3 font-medium">{u.username}</td>
+                <td className="px-4 py-3 text-muted">{u.display_name || '-'}</td>
+                <td className="px-4 py-3">
+                  <Badge tone={u.role >= 10 ? 'primary' : 'muted'}>{roleName(u.role)}</Badge>
+                </td>
+                <td className="px-4 py-3 text-muted">{fmtTime(u.created_time)}</td>
+                {!isDemo && (
+                  <td className="px-4 py-3">
+                    <div className="flex gap-3">
+                      <button
+                        onClick={() => update(u.id, { role: u.role >= 10 ? 1 : 10 })}
+                        className="text-primary hover:underline"
+                      >
+                        {u.role >= 10 ? '降为普通用户' : '设为管理员'}
+                      </button>
+                    </div>
+                  </td>
+                )}
+              </tr>
+            ))}
+            {items.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-muted">
+                  暂无用户
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {pages > 1 && (
+        <div className="mt-4 flex items-center justify-end gap-2 text-sm">
+          <button
+            disabled={page <= 1}
+            onClick={() => { const p = page - 1; setPage(p); load(p); }}
+            className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
+          >
+            上一页
+          </button>
+          <span className="text-muted">{page} / {pages}</span>
+          <button
+            disabled={page >= pages}
+            onClick={() => { const p = page + 1; setPage(p); load(p); }}
+            className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
+          >
+            下一页
+          </button>
         </div>
       )}
     </div>
